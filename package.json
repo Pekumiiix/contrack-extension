@@ -26,10 +26,9 @@
     "typescript": "5.3.3"
   },
   "manifest": {
-    "host_permissions": [
-      "https://*/*",
-      "http://localhost/*",
-      "http://127.0.0.1/*"
+    "permissions": [
+      "activeTab",
+      "scripting"
     ]
   }
 }
