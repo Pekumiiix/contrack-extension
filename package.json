@@ -27,8 +27,7 @@
   },
   "manifest": {
     "permissions": [
-      "activeTab",
-      "scripting"
+      "activeTab"
     ]
   }
 }
