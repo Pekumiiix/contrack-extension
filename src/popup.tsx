@@ -1,5 +1,5 @@
 import Logo from "data-base64:~assets/icon.png"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { ColorInput } from "~features/color-input"
 import { ContrastResult } from "~features/contrast-result"
@@ -7,65 +7,79 @@ import { ContrastResult } from "~features/contrast-result"
 import "~style.css"
 
 import { calculateContrast } from "~utils/contrast"
+import { startContrackInspector } from "~utils/inspector"
 
 function IndexPopup() {
   const [textColor, setTextColor] = useState("#000")
   const [bgColor, setBgColor] = useState("#fff")
   const [isInspecting, setIsInspecting] = useState(false)
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
 
-  useEffect(() => {
-    const colorListener = (request: {
-      action: string
-      payload?: { textColor: string; backgroundColor: string }
-    }) => {
-      if (request.action === "hoverColorsDetected" && request.payload) {
-        setTextColor(request.payload.textColor)
-        setBgColor(request.payload.backgroundColor)
-      }
+  const portRef = useRef<chrome.runtime.Port | null>(null)
+
+  const stopInspecting = () => {
+    if (portRef.current) {
+      portRef.current.disconnect()
+      portRef.current = null
     }
+    setIsInspecting(false)
+  }
 
-    chrome.runtime.onMessage.addListener(colorListener)
-
+  // Clean up port when popup closes
+  useEffect(() => {
     return () => {
-      chrome.runtime.onMessage.removeListener(colorListener)
+      if (portRef.current) {
+        portRef.current.disconnect()
+      }
     }
   }, [])
 
-  useEffect(() => {
-    let port: chrome.runtime.Port | null = null
-
-    const connectToTab = async () => {
-      if (isInspecting) {
-        const [tab] = await chrome.tabs.query({
-          active: true,
-          currentWindow: true
-        })
-        if (tab?.id) {
-          port = chrome.tabs.connect(tab.id, {
-            name: "popup-inspect-connection"
-          })
-        }
-      }
-    }
-
-    connectToTab()
-
-    return () => {
-      if (port) {
-        port.disconnect()
-      }
-    }
-  }, [isInspecting])
-
   const toggleInspect = async () => {
+    setErrorMsg(null)
+
+    if (isInspecting) {
+      stopInspecting()
+      return
+    }
+
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
-    if (tab?.id) {
-      const response = await chrome.tabs.sendMessage(tab.id, {
-        action: "toggle_inspect"
+    if (!tab?.id || !tab.url) return
+
+    // Block internal browser pages (chrome://, edge://, opera://, about:)
+    if (!/^https?:\/\/|^file:\/\//i.test(tab.url)) {
+      setErrorMsg("Cannot inspect browser system pages. Open a website first.")
+      return
+    }
+
+    try {
+      // 1. Inject the inspector listener into the active tab (no-ops if already injected)
+      await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: startContrackInspector
       })
-      if (response) {
-        setIsInspecting(response.isInspecting)
-      }
+
+      // 2. Open the port connection to start inspecting
+      const port = chrome.tabs.connect(tab.id, {
+        name: "popup-inspect-connection"
+      })
+
+      port.onMessage.addListener((msg) => {
+        if (msg.action === "hoverColorsDetected" && msg.payload) {
+          setTextColor(msg.payload.textColor)
+          setBgColor(msg.payload.backgroundColor)
+        }
+      })
+
+      port.onDisconnect.addListener(() => {
+        portRef.current = null
+        setIsInspecting(false)
+      })
+
+      portRef.current = port
+      setIsInspecting(true)
+    } catch {
+      stopInspecting()
+      setErrorMsg("Unable to inspect this page. Try reloading the tab.")
     }
   }
 
@@ -122,18 +136,22 @@ function IndexPopup() {
       </div>
 
       <div className="plasmo-flex plasmo-flex-col plasmo-gap-3 plasmo-py-[21px] plasmo-px-5">
+        {errorMsg && (
+          <p className="plasmo-text-xs plasmo-text-red-600 plasmo-text-center plasmo-font-sans">
+            {errorMsg}
+          </p>
+        )}
+
         {isInspecting ? (
           <button
             onClick={toggleInspect}
-            disabled={!isInspecting}
-            className="plasmo-w-full plasmo-h-fit plasmo-py-3 plasmp-px-8 plasmo-rounded-full plasmo-bg-gray-100 plasmo-text-sm plasmo-font-medium plasmo-font-sans plasmo-text-black plasmo-leading-[100%]">
+            className="plasmo-w-full plasmo-h-fit plasmo-py-3 plasmo-px-8 plasmo-rounded-full plasmo-bg-gray-100 plasmo-text-sm plasmo-font-medium plasmo-font-sans plasmo-text-black plasmo-leading-[100%]">
             Exit Inspect Mode
           </button>
         ) : (
           <button
-            disabled={isInspecting}
             onClick={toggleInspect}
-            className="plasmo-w-full plasmo-h-fit plasmo-py-3 plasmp-px-8 plasmo-rounded-full plasmo-bg-[#6B4CF5] plasmo-text-sm plasmo-font-medium plasmo-font-sans plasmo-text-white plasmo-leading-[100%]">
+            className="plasmo-w-full plasmo-h-fit plasmo-py-3 plasmo-px-8 plasmo-rounded-full plasmo-bg-[#6B4CF5] plasmo-text-sm plasmo-font-medium plasmo-font-sans plasmo-text-white plasmo-leading-[100%]">
             Inspect Page Element
           </button>
         )}

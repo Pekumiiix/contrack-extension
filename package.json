@@ -1,7 +1,7 @@
 {
-  "name": "contrack-extension",
-  "displayName": "Contrack extension",
-  "version": "0.0.1",
+  "name": "contrack",
+  "displayName": "Contrack",
+  "version": "0.0.2",
   "description": "Scan live sites for contrast issues, review accessibility scores, and apply smarter colors with the free Contrack Chrome extension.",
   "author": "Pelumi Amao <amaopelumi96@gmail.com>",
   "scripts": {
@@ -27,7 +27,8 @@
   },
   "manifest": {
     "permissions": [
-      "activeTab"
+      "activeTab",
+      "scripting"
     ]
   }
 }
